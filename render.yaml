@@ -3,27 +3,19 @@ services:
     name: medicare-backend
     runtime: node
     plan: free
-    buildCommand: cd apps/backend && npm install && npx prisma generate && npm run build
-    startCommand: cd apps/backend && npx prisma migrate deploy && node dist/main.js
+    rootDir: apps/backend
+    buildCommand: npm install && npx prisma generate && npm run build
+    startCommand: npx prisma migrate deploy && node dist/main.js
     envVars:
       - key: DATABASE_URL
-        value: postgresql://postgres.tnbghuwqacauutdbsetv:IpfkhjnQ4rgYPUGi@aws-1-us-east-2.pooler.supabase.com:6543/postgres?pgbouncer=true
+        sync: false
       - key: DIRECT_URL
-        value: postgresql://postgres.tnbghuwqacauutdbsetv:IpfkhjnQ4rgYPUGi@aws-1-us-east-2.pooler.supabase.com:5432/postgres
+        sync: false
       - key: NODE_ENV
         value: production
       - key: PORT
         value: 3001
+      - key: JWT_SECRET
+        generateValue: true
     healthCheckPath: /health
-    autoDeploy: false
-
-  - type: web
-    name: medicare-frontend
-    runtime: node
-    plan: free
-    buildCommand: cd apps/web-admin && npm install && npm run build
-    startCommand: cd apps/web-admin && npm start
-    envVars:
-      - key: NEXT_PUBLIC_API_URL
-        value: https://medicare-backend.onrender.com
-    autoDeploy: false
+    autoDeploy: true
