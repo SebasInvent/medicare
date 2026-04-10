@@ -3,6 +3,12 @@ import { Reflector } from '@nestjs/core';
 import { UserRole } from '@prisma/client';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 
+// Roles con acceso total al sistema
+const SUPER_ROLES = [
+  UserRole.SUPER_ADMIN,
+  UserRole.ADMIN,
+];
+
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private reflector: Reflector) {}
@@ -23,11 +29,12 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    // Admin has access to everything
-    if (user.role === UserRole.ADMIN) {
+    // SUPER_ADMIN y ADMIN tienen acceso a TODO el sistema
+    if (SUPER_ROLES.includes(user.role)) {
       return true;
     }
 
+    // Otros roles solo tienen acceso si están en la lista requerida
     return requiredRoles.some((role) => user.role === role);
   }
 }

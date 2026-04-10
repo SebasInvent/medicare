@@ -36,6 +36,10 @@ import { CedulaReaderModule } from './cedula-reader/cedula-reader.module';
 import { FingerprintReaderModule } from './fingerprint-reader/fingerprint-reader.module';
 // Proxy para modelos ONNX
 import { ModelsProxyModule } from './models-proxy/models-proxy.module';
+// Medicare IA - Triage y GIAT
+import { TriageModule } from './triage/triage.module';
+import { GiatModule } from './giat/giat.module';
+import { ConfigModule } from '@nestjs/config';
 
 @Module({
   imports: [
@@ -74,6 +78,10 @@ import { ModelsProxyModule } from './models-proxy/models-proxy.module';
     FingerprintReaderModule,
     // Proxy para modelos ONNX (InsightFace)
     ModelsProxyModule,
+    // Medicare IA - Triage y GIAT
+    ConfigModule.forRoot({ isGlobal: true }),
+    TriageModule,
+    GiatModule,
   ],
   controllers: [AppController],
   providers: [AppService],

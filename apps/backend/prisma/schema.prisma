@@ -1,6 +1,7 @@
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 generator client {
@@ -56,9 +57,11 @@ enum AuditEventOutcome {
 }
 
 enum UserRole {
-  // Nivel 1 - Superintendencia
+  // Nivel 1 - Superintendencia y Sistema
   SUPER_ADMIN           // Administrador general del sistema
   SUPERINTENDENTE       // Vigilancia nacional
+  AUDITOR_IA            // Revisa calidad de diagnósticos IA
+  SOPORTE_TECNICO       // Ayuda con GIAT/dispositivos
   
   // Nivel 2 - ADRES (Gestión Financiera)
   ADMIN_ADRES_NACIONAL  // Vista de todo el país
@@ -68,21 +71,42 @@ enum UserRole {
   DIRECTOR_CAP          // Director del CAP
   MEDICO_CAP            // Médico general del CAP
   ODONTOLOGO_CAP        // Odontólogo del CAP
-  ENFERMERO_CAP         // Enfermero del CAP
+  ENFERMERO_CAP         // Enfermero profesional del CAP
+  AUXILIAR_ENFERMERIA_CAP // Auxiliar de enfermería (técnico)
+  VACUNADOR_CAP         // Personal de vacunación
+  PROMOTOR_SALUD        // Promotor comunitario (formación formal)
+  CAMINANTE_CAP         // Trabajador comunitario sin formación formal
   ADMINISTRATIVO_CAP    // Personal administrativo del CAP
+  GESTOR_CITAS_CAP      // Gestiona agenda del CAP
   
   // Nivel 4 - IPS (Hospitales/Clínicas)
   DIRECTOR_IPS          // Director del hospital/clínica
   ESPECIALISTA_IPS      // Médico especialista
-  LABORATORIO_IPS       // Personal de laboratorio
-  IMAGENES_IPS          // Personal de imágenes diagnósticas
+  URGENCIAS_IPS         // Médico de urgencias
+  CIRUJANO_IPS          // Cirujano
+  ANESTESIOLOGO_IPS     // Anestesiólogo
+  NUTRICIONISTA_IPS     // Nutricionista
+  PSICOLOGO_IPS         // Psicólogo
+  FISIOTERAPEUTA_IPS    // Fisioterapeuta
+  TRABAJO_SOCIAL_IPS    // Trabajador social
+  TECNICO_LABORATORIO_IPS // Técnico de laboratorio
+  TECNICO_RAYOS_X_IPS   // Técnico de rayos X / imágenes
+  TECNICO_SISTEMAS_IPS  // Soporte TI del hospital
+  LABORATORIO_IPS       // Personal de laboratorio (legacy)
+  IMAGENES_IPS          // Personal de imágenes diagnósticas (legacy)
   FARMACIA_IPS          // Personal de farmacia
   
   // Nivel 5 - Gestores (Ex-EPS)
   GESTOR_ADMINISTRATIVO // Auditoría y vigilancia (no maneja dinero)
   
-  // Nivel 6 - Paciente
+  // Nivel 6 - Medicare IA (Telemedicina)
+  MEDICO_TELEHEALTH     // Habilitado para videoconsultas
+  TRIAGISTA_IA          // Revisa triages IA pendientes
+  
+  // Nivel 7 - Pacientes y Cuidadores
   PACIENTE              // Usuario final del sistema
+  ACUDIENTE             // Gestiona menores/adultos mayores
+  CUIDADOR              // Cuidador de paciente con discapacidad
   
   // Legacy (mantener compatibilidad)
   ADMIN
@@ -202,6 +226,20 @@ model Patient {
   insightEmbeddings   InsightFaceEmbedding[]
   patientBiometric    PatientBiometric?  // Biometría completa (facial 512D + vocal)
   
+  // Relaciones Medicare IA
+  triageSessions      TriageSession[]
+  vitalScans          VitalScan[]
+  familyMembers       FamilyMember[]
+  familyHealthHistory FamilyHealthHistory[]
+  labResultImports    LabResultImport[]
+  recommendations     Recommendation[]
+  healthEvents        HealthEvent[]
+  
+  // Relaciones GIAT
+  giatCertification   GIATCertification?
+  deviceValidations   DeviceValidation[]
+  tutorialProgress    GIATTutorialProgress[]
+  
   @@index([capAsignadoId])
   @@index([regimen])
   @@index([city])
@@ -214,6 +252,10 @@ model Practitioner {
   firstName       String
   lastName        String
   specialty       String
+  
+  // Documento de identidad (para vincular con Patient)
+  docType         DocumentType?
+  docNumber       String?  @unique // Cédula - permite vincular Practitioner ↔ Patient
   
   // Biometric data (V1 uses 128D, V2 uses 512D - both stored as JSON in faceDescriptor)
   faceDescriptor     String?   // JSON array of face descriptor
@@ -275,6 +317,10 @@ model Appointment {
   organization   Organization @relation(fields: [organizationId], references: [id])
 
   encounter      Encounter? // An appointment may lead to an encounter
+
+  // Medicare IA - Telehealth y Verificación
+  telehealthSession TelehealthSession?
+  verification      AppointmentVerification?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1704,4 +1750,933 @@ model PatientBiometric {
   updatedAt         DateTime @updatedAt
   
   @@index([patientId])
+}
+
+// ============================================
+// MEDICARE IA - SISTEMA DE DIAGNÓSTICO INTELIGENTE
+// ============================================
+
+// --- ENUMS TRIAGE IA ---
+
+enum RiskLevel {
+  LOW       // Sin síntomas relevantes - Recomendaciones wellness
+  MEDIUM    // Señales tempranas - Monitoreo + seguimiento
+  HIGH      // Síntomas preocupantes - Agendar cita pronto
+  CRITICAL  // Urgencia detectada - Alerta inmediata
+}
+
+enum TriageStatus {
+  STARTED       // Encuesta iniciada
+  IN_PROGRESS   // En proceso
+  COMPLETED     // Completada
+  CANCELLED     // Cancelada
+  EXPIRED       // Expirada (timeout)
+}
+
+enum OrderType {
+  LAB        // Laboratorio
+  IMAGING    // Imágenes (RX, TAC, RM)
+  REFERRAL   // Remisión a especialista
+  MEDICATION // Medicamento
+  PROCEDURE  // Procedimiento
+}
+
+enum SuggestedOrderStatus {
+  PENDING    // Esperando revisión médica
+  APPROVED   // Aprobada por médico
+  MODIFIED   // Modificada por médico
+  REJECTED   // Rechazada
+  EXECUTED   // Ya se generó la orden real
+}
+
+enum Urgency {
+  ROUTINE    // Rutina
+  URGENT     // Urgente
+  STAT       // Inmediato
+}
+
+enum FamilyRole {
+  TITULAR      // Cabeza de familia
+  DEPENDIENTE  // Menor o persona a cargo
+  ACUDIENTE    // Puede gestionar dependientes
+}
+
+enum SignerType {
+  PATIENT
+  DOCTOR
+  GUARDIAN
+  ADMIN
+}
+
+enum RecommendationCategory {
+  NUTRITION
+  EXERCISE
+  SLEEP
+  PREVENTION
+  MEDICATION
+  MENTAL_HEALTH
+  LIFESTYLE
+  URGENT
+}
+
+enum RecommendationStatus {
+  ACTIVE
+  VIEWED
+  DISMISSED
+  COMPLETED
+  EXPIRED
+}
+
+enum MessageType {
+  ALERT
+  REMINDER
+  EDUCATIONAL
+  PROMOTIONAL
+  TRANSACTIONAL
+  SYSTEM
+}
+
+enum ContentStatus {
+  DRAFT
+  REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum HealthEventType {
+  BASIC       // Triage + Recomendaciones
+  COMPLETE    // + Scanface + Diagnóstico IA
+  PREMIUM     // + Consulta Telehealth
+  PRESENCIAL  // + Verificación facial
+}
+
+enum HealthEventStatus {
+  INITIATED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  BILLED
+  PAID
+}
+
+enum TelehealthStatus {
+  SCHEDULED
+  WAITING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum VerificationStatus {
+  PENDING
+  PATIENT_VERIFIED
+  DOCTOR_VERIFIED
+  COMPLETED
+  FAILED
+}
+
+enum LabSource {
+  API
+  PDF
+  OCR
+  MANUAL
+  HL7
+  FHIR
+}
+
+enum ResultFlag {
+  NORMAL
+  HIGH
+  LOW
+  CRITICAL_HIGH
+  CRITICAL_LOW
+}
+
+// --- TRIAGE IA ---
+
+model TriageSession {
+  id              String        @id @default(cuid())
+  patientId       String
+  patient         Patient       @relation(fields: [patientId], references: [id])
+  
+  // Estado
+  status          TriageStatus  @default(STARTED)
+  
+  // Encuesta
+  responses       Json?         // Respuestas de la encuesta [{questionId, answer, timestamp}]
+  symptoms        String[]      // Síntomas detectados
+  
+  // Transcripción de voz (si usó IA conversacional)
+  voiceTranscript String?       @db.Text
+  
+  // Análisis IA
+  aiAnalysis      Json?         // Respuesta del LLM
+  aiModel         String?       // Modelo usado (gpt-4, claude, ollama)
+  
+  // Clasificación de riesgo
+  riskLevel       RiskLevel     @default(LOW)
+  urgencyScore    Float         @default(0) // 0-100
+  
+  // Recomendación
+  recommendedSpecialty  String?
+  recommendedAction     String?
+  
+  // Scanface (si se hizo)
+  vitalScanId     String?       @unique
+  vitalScan       VitalScan?    @relation(fields: [vitalScanId], references: [id])
+  
+  // Órdenes sugeridas
+  suggestedOrders SuggestedOrder[]
+  
+  // Recomendaciones generadas
+  recommendations Recommendation[]
+  
+  // Evento de salud asociado
+  healthEventId   String?
+  healthEvent     HealthEvent?  @relation(fields: [healthEventId], references: [id])
+  
+  // Timestamps
+  startedAt       DateTime      @default(now())
+  completedAt     DateTime?
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  @@index([patientId])
+  @@index([status])
+  @@index([riskLevel])
+  @@index([createdAt])
+}
+
+// --- SCANFACE / VITALES (rPPG) ---
+
+model VitalScan {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  // Parámetros medidos
+  heartRate       Int?     // BPM
+  heartRateVariability Float? // ms (HRV)
+  oxygenSaturation Float?  // % (SpO2)
+  bloodPressureSys Int?    // mmHg (sistólica)
+  bloodPressureDia Int?    // mmHg (diastólica)
+  stressLevel     Float?   // 0-100
+  respiratoryRate Int?     // respiraciones/min
+  
+  // Metadata del escaneo
+  duration        Int      @default(30) // segundos de escaneo
+  quality         Float    @default(0.5) // calidad de la señal 0-1
+  method          String   @default("rppg_local") // 'rppg_local' | 'binah_api' | 'anura_api'
+  
+  // Datos crudos (opcional, para debug)
+  rawData         Json?    // Señal PPG cruda
+  
+  // Alertas generadas
+  alerts          Json?    // [{param: 'heartRate', level: 'high', value: 120, threshold: 100}]
+  hasAlerts       Boolean  @default(false)
+  
+  // Relación con triage
+  triageSession   TriageSession?
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([patientId])
+  @@index([createdAt])
+  @@index([hasAlerts])
+}
+
+// --- ÓRDENES SUGERIDAS POR IA ---
+
+model SuggestedOrder {
+  id              String   @id @default(cuid())
+  triageSessionId String
+  triageSession   TriageSession @relation(fields: [triageSessionId], references: [id])
+  
+  // Tipo de orden
+  orderType       OrderType
+  
+  // Detalle
+  code            String   // Código CUPS o medicamento
+  description     String
+  reason          String   // Por qué se sugiere
+  urgency         Urgency  @default(ROUTINE)
+  
+  // Estado
+  status          SuggestedOrderStatus @default(PENDING)
+  approvedBy      String?  // ID del médico que aprobó
+  approvedAt      DateTime?
+  modifiedReason  String?  // Si fue modificada, por qué
+  
+  // Si se convirtió en orden real
+  actualOrderId   String?
+  actualOrderType String?  // 'LaboratoryOrder', 'ImagingOrder', 'Prescription', 'Remision'
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([triageSessionId])
+  @@index([status])
+  @@index([orderType])
+}
+
+// --- GRUPO FAMILIAR ---
+
+model FamilyGroup {
+  id              String   @id @default(cuid())
+  name            String   // "Familia García"
+  
+  // Miembros
+  members         FamilyMember[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model FamilyMember {
+  id              String   @id @default(cuid())
+  familyGroupId   String
+  familyGroup     FamilyGroup @relation(fields: [familyGroupId], references: [id])
+  
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  // Rol en la familia
+  role            FamilyRole @default(TITULAR)
+  relationship    String?    // "Hijo", "Madre", "Esposo"
+  
+  // Permisos
+  canManageOthers Boolean  @default(false)
+  managedById     String?  // ID del acudiente que lo gestiona
+  
+  // Para menores
+  requiresGuardian Boolean @default(false)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@unique([familyGroupId, patientId])
+  @@index([familyGroupId])
+  @@index([patientId])
+}
+
+// --- HISTORIAL DE SALUD FAMILIAR ---
+
+model FamilyHealthHistory {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  // Familiar
+  relationship    String   // "Padre", "Madre", "Abuelo materno"
+  isAlive         Boolean?
+  ageAtDeath      Int?
+  causeOfDeath    String?
+  
+  // Condiciones
+  conditions      FamilyCondition[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([patientId])
+}
+
+model FamilyCondition {
+  id                    String   @id @default(cuid())
+  familyHealthHistoryId String
+  familyHealthHistory   FamilyHealthHistory @relation(fields: [familyHealthHistoryId], references: [id])
+  
+  condition       String   // "Diabetes Tipo 2", "Hipertensión"
+  icdCode         String?  // Código CIE-10
+  ageAtDiagnosis  Int?
+  severity        String?  // "Leve", "Moderado", "Severo"
+  notes           String?
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([familyHealthHistoryId])
+}
+
+// --- FIRMA BIOMÉTRICA FACIAL ---
+
+model BiometricSignature {
+  id              String   @id @default(cuid())
+  
+  // Quién firma
+  signerId        String
+  signerType      SignerType
+  
+  // Qué se firma
+  documentType    String   // 'consent', 'prescription', 'referral', 'payment'
+  documentId      String   // ID del documento
+  documentHash    String   // SHA-256 del contenido
+  
+  // Biometría
+  faceDescriptorHash String // Hash del descriptor (no el descriptor en sí)
+  livenessScore   Float    // Score de detección de vida
+  matchScore      Float    // Similitud con registro
+  
+  // Contexto
+  ipAddress       String?
+  userAgent       String?
+  location        Json?    // {lat, lng}
+  
+  // Validez
+  isValid         Boolean  @default(true)
+  invalidatedAt   DateTime?
+  invalidatedBy   String?
+  invalidReason   String?
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([signerId])
+  @@index([documentType, documentId])
+  @@index([createdAt])
+}
+
+// --- RESULTADOS DE LABORATORIO (Integración) ---
+
+model LabResultImport {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  // Origen
+  source          LabSource @default(MANUAL)
+  labName         String?   // "Laboratorio Clínico XYZ"
+  externalOrderId String?   // Referencia de la orden externa
+  
+  // Fecha
+  collectedAt     DateTime  // Fecha de toma de muestra
+  reportedAt      DateTime  // Fecha del informe
+  
+  // Resultados
+  results         LabResultItem[]
+  
+  // Archivo original
+  originalFileUrl String?
+  
+  // Procesamiento
+  processedByAI   Boolean  @default(false)
+  aiExtractedData Json?    // Datos extraídos por OCR/IA
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([patientId])
+  @@index([collectedAt])
+}
+
+model LabResultItem {
+  id              String   @id @default(cuid())
+  labResultImportId String
+  labResultImport LabResultImport @relation(fields: [labResultImportId], references: [id])
+  
+  // Examen
+  testCode        String   // Código CUPS
+  testName        String   // "Glucosa en ayunas"
+  
+  // Resultado
+  value           String   // "95"
+  numericValue    Float?   // 95.0 (para comparaciones)
+  unit            String   // "mg/dL"
+  referenceRange  String?  // "70-100"
+  
+  // Interpretación
+  flag            ResultFlag?
+  interpretation  String?
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([labResultImportId])
+  @@index([testCode])
+}
+
+// --- RECOMENDACIONES PERSONALIZADAS ---
+
+model Recommendation {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  // Contenido
+  category        RecommendationCategory
+  title           String
+  content         String   @db.Text
+  actionUrl       String?  // Link a más info o acción
+  
+  // Fuente
+  sourceType      String   // 'triage', 'scanface', 'lab', 'manual', 'ai'
+  sourceId        String?  // ID del triage/scan que generó esto
+  triageSessionId String?
+  triageSession   TriageSession? @relation(fields: [triageSessionId], references: [id])
+  
+  // Prioridad
+  priority        Int      @default(5) // 1-10
+  
+  // Estado
+  status          RecommendationStatus @default(ACTIVE)
+  viewedAt        DateTime?
+  dismissedAt     DateTime?
+  completedAt     DateTime?
+  
+  // Vigencia
+  validFrom       DateTime @default(now())
+  validUntil      DateTime?
+  
+  // Contenido educativo relacionado
+  healthContentId String?
+  healthContent   HealthContent? @relation(fields: [healthContentId], references: [id])
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([patientId])
+  @@index([status])
+  @@index([category])
+  @@index([triageSessionId])
+}
+
+// --- MENSAJERÍA IN-APP ---
+
+model Message {
+  id              String   @id @default(cuid())
+  
+  // Destinatario
+  recipientId     String
+  recipientType   String   // 'patient', 'doctor', 'all'
+  
+  // Contenido
+  type            MessageType
+  title           String
+  body            String   @db.Text
+  imageUrl        String?
+  actionUrl       String?
+  actionLabel     String?
+  
+  // Metadata
+  category        String?
+  tags            String[]
+  
+  // Estado
+  sentAt          DateTime @default(now())
+  readAt          DateTime?
+  archivedAt      DateTime?
+  
+  // Push notification
+  pushSent        Boolean  @default(false)
+  pushSentAt      DateTime?
+  pushToken       String?  // Token del dispositivo
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([recipientId])
+  @@index([type])
+  @@index([sentAt])
+  @@index([readAt])
+}
+
+// --- BIBLIOTECA DE CONTENIDO CIENTÍFICO ---
+
+model HealthContent {
+  id              String   @id @default(cuid())
+  
+  // Identificación
+  slug            String   @unique
+  title           String
+  
+  // Contenido
+  summary         String   @db.Text // Resumen corto
+  body            String   @db.Text // Contenido completo (Markdown)
+  
+  // Categorización
+  category        String   // 'diabetes', 'hipertension', 'nutricion'
+  tags            String[]
+  targetAudience  String[] // ['paciente', 'medico', 'cuidador']
+  
+  // Fuentes
+  references      Json?    // [{title, url, doi}]
+  reviewedBy      String?  // Médico que revisó
+  reviewedAt      DateTime?
+  
+  // SEO/Display
+  imageUrl        String?
+  readingTime     Int?     // minutos
+  
+  // Estado
+  status          ContentStatus @default(DRAFT)
+  publishedAt     DateTime?
+  
+  // Recomendaciones que usan este contenido
+  recommendations Recommendation[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([slug])
+  @@index([category])
+  @@index([status])
+}
+
+// --- EVENTO DE SALUD FACTURABLE ---
+
+model HealthEvent {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  // Tipo y precio
+  eventType       HealthEventType @default(BASIC)
+  basePrice       Decimal  @db.Decimal(10, 2)
+  finalPrice      Decimal  @db.Decimal(10, 2)
+  currency        String   @default("COP")
+  
+  // Componentes incluidos
+  triageSessions  TriageSession[]
+  vitalScanId     String?
+  appointmentId   String?
+  telehealthId    String?
+  
+  // Estado
+  status          HealthEventStatus @default(INITIATED)
+  completedAt     DateTime?
+  
+  // Facturación
+  invoiceNumber   String?
+  paymentId       String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([patientId])
+  @@index([status])
+  @@index([eventType])
+  @@index([createdAt])
+}
+
+// --- TELEHEALTH / VIDEOCONSULTA ---
+
+model TelehealthSession {
+  id              String   @id @default(cuid())
+  appointmentId   String   @unique
+  appointment     Appointment @relation(fields: [appointmentId], references: [id])
+  
+  // Sala de video
+  roomId          String   @unique
+  roomUrl         String
+  provider        String   @default("jitsi") // 'daily' | 'twilio' | 'jitsi'
+  
+  // Tiempos
+  scheduledAt     DateTime
+  startedAt       DateTime?
+  endedAt         DateTime?
+  duration        Int?     // minutos
+  
+  // Grabación
+  recordingUrl    String?
+  recordingConsent Boolean @default(false)
+  
+  // Estado
+  status          TelehealthStatus @default(SCHEDULED)
+  
+  // Notas de la consulta
+  consultationNotes String? @db.Text
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([appointmentId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+// --- VERIFICACIÓN DE CITAS PRESENCIALES ---
+
+model AppointmentVerification {
+  id              String   @id @default(cuid())
+  appointmentId   String   @unique
+  appointment     Appointment @relation(fields: [appointmentId], references: [id])
+  
+  // Verificación paciente
+  patientVerifiedAt    DateTime?
+  patientFaceMatch     Float?    // Score de similitud 0-1
+  patientPhotoHash     String?   // Hash de la foto (no guardamos la foto)
+  patientLocation      Json?     // {lat, lng, accuracy}
+  
+  // Verificación médico
+  doctorVerifiedAt     DateTime?
+  doctorFaceMatch      Float?
+  doctorPhotoHash      String?
+  doctorLocation       Json?
+  
+  // Estado
+  status          VerificationStatus @default(PENDING)
+  
+  // Notas
+  notes           String?
+  failureReason   String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([appointmentId])
+  @@index([status])
+}
+
+// ============================================
+// GIAT - GESTIÓN INTEGRAL DE ACCESO A TECNOLOGÍA
+// ============================================
+
+enum GIATLevel {
+  REGISTRADO            // Nivel 0 - Solo datos básicos
+  VERIFICADO            // Nivel 1 - Biometría facial confirmada
+  CAPACITADO            // Nivel 2 - Tutorial completado
+  HABILITADO_TELEHEALTH // Nivel 3 - Dispositivo validado + Consentimiento
+  PREMIUM               // Nivel 4 - Wearables conectados
+}
+
+enum GIATValidationType {
+  BIOMETRIC_FACE
+  BIOMETRIC_VOICE
+  DOCUMENT_SCAN
+  DEVICE_CAMERA
+  DEVICE_MIC
+  DEVICE_CONNECTION
+  TUTORIAL_QUIZ
+  CONSENT_SIGNATURE
+  HEALTH_PROFILE
+  RENEWAL
+}
+
+// Certificación GIAT del paciente
+model GIATCertification {
+  id              String   @id @default(cuid())
+  patientId       String   @unique
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  // Nivel actual de certificación
+  level           GIATLevel @default(REGISTRADO)
+  
+  // === VERIFICACIONES COMPLETADAS ===
+  
+  // Biometría
+  biometricVerified     Boolean @default(false)
+  biometricVerifiedAt   DateTime?
+  biometricMethod       String?  // 'facial', 'facial+voice'
+  
+  // Documento de identidad
+  documentVerified      Boolean @default(false)
+  documentVerifiedAt    DateTime?
+  documentType          String?  // 'CC', 'CE', 'PA'
+  
+  // Tutorial de capacitación
+  tutorialCompleted     Boolean @default(false)
+  tutorialCompletedAt   DateTime?
+  tutorialScore         Int?     // Puntaje del quiz (0-100)
+  tutorialAttempts      Int      @default(0)
+  
+  // Validación de dispositivo
+  deviceValidated       Boolean @default(false)
+  deviceValidatedAt     DateTime?
+  deviceInfo            Json?    // {browser, os, camera, mic, connection}
+  
+  // Consentimiento informado
+  consentSigned         Boolean @default(false)
+  consentSignedAt       DateTime?
+  consentSignatureId    String?  // ID de BiometricSignature
+  consentVersion        String?  // Versión del consentimiento firmado
+  
+  // Perfil de salud
+  healthProfileComplete Boolean @default(false)
+  healthProfileAt       DateTime?
+  
+  // === CERTIFICADO ===
+  certificateNumber     String?  @unique
+  certificateIssuedAt   DateTime?
+  certificateExpiresAt  DateTime?
+  certificateQRCode     String?  // URL o Base64 del QR
+  
+  // === RENOVACIÓN ===
+  lastRenewalAt         DateTime?
+  renewalCount          Int      @default(0)
+  nextRenewalReminder   DateTime?
+  
+  // === BLOQUEOS ===
+  isBlocked             Boolean  @default(false)
+  blockedAt             DateTime?
+  blockedReason         String?
+  blockedBy             String?
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  
+  // Relaciones
+  validationHistory     GIATValidation[]
+  devices               DeviceValidation[]
+  
+  @@index([level])
+  @@index([certificateNumber])
+}
+
+// Historial de validaciones GIAT
+model GIATValidation {
+  id                String   @id @default(cuid())
+  certificationId   String
+  certification     GIATCertification @relation(fields: [certificationId], references: [id])
+  
+  // Tipo de validación
+  type              GIATValidationType
+  
+  // Resultado
+  passed            Boolean
+  score             Float?   // 0-100
+  details           Json?    // Detalles específicos de la validación
+  errorMessage      String?  // Si falló, por qué
+  
+  // Contexto del dispositivo
+  deviceFingerprint String?
+  ipAddress         String?
+  userAgent         String?
+  location          Json?    // {lat, lng, city, country}
+  
+  // Duración
+  startedAt         DateTime?
+  completedAt       DateTime?
+  durationSeconds   Int?
+  
+  createdAt         DateTime @default(now())
+  
+  @@index([certificationId])
+  @@index([type])
+  @@index([passed])
+  @@index([createdAt])
+}
+
+// Validación de dispositivos
+model DeviceValidation {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  certificationId String?
+  certification   GIATCertification? @relation(fields: [certificationId], references: [id])
+  
+  // === IDENTIFICACIÓN DEL DISPOSITIVO ===
+  deviceFingerprint String
+  deviceName        String?  // Nombre amigable dado por el usuario
+  deviceType        String   // 'mobile', 'tablet', 'desktop'
+  os                String   // 'iOS', 'Android', 'Windows', 'macOS', 'Linux'
+  osVersion         String?
+  browser           String
+  browserVersion    String?
+  
+  // === CAPACIDADES DE CÁMARA ===
+  hasCamera         Boolean  @default(false)
+  cameraResolution  String?  // '1920x1080', '1280x720'
+  cameraFPS         Int?
+  cameraFacing      String?  // 'user', 'environment'
+  
+  // === CAPACIDADES DE AUDIO ===
+  hasMicrophone     Boolean  @default(false)
+  microphoneQuality Float?   // 0-1 basado en test de audio
+  
+  // === CONEXIÓN ===
+  connectionType    String?  // 'wifi', '4g', '5g', 'ethernet'
+  downloadSpeed     Float?   // Mbps
+  uploadSpeed       Float?   // Mbps
+  latency           Int?     // ms
+  isStableConnection Boolean @default(false)
+  
+  // === PERMISOS ===
+  cameraPermission  Boolean  @default(false)
+  micPermission     Boolean  @default(false)
+  notifPermission   Boolean  @default(false)
+  
+  // === ESTADO ===
+  isApproved        Boolean  @default(false)
+  approvedAt        DateTime?
+  rejectionReason   String?
+  
+  // === CONFIANZA ===
+  trustScore        Float?   // 0-100 basado en múltiples factores
+  isTrusted         Boolean  @default(false)
+  
+  // === USO ===
+  lastUsedAt        DateTime?
+  usageCount        Int      @default(0)
+  lastIPAddress     String?
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@unique([patientId, deviceFingerprint])
+  @@index([patientId])
+  @@index([isApproved])
+  @@index([isTrusted])
+}
+
+// Tutorial de capacitación
+model GIATTutorial {
+  id              String   @id @default(cuid())
+  
+  // Identificación
+  code            String   @unique  // 'INTRO', 'CAMERA', 'SCANFACE', etc.
+  title           String
+  description     String?
+  
+  // Contenido
+  videoUrl        String?
+  duration        Int      // segundos
+  order           Int      // orden de presentación
+  
+  // Módulo
+  module          String   // 'ONBOARDING', 'TELEHEALTH', 'ADVANCED'
+  
+  // Quiz
+  hasQuiz         Boolean  @default(false)
+  quizQuestions   Json?    // [{question, options, correctAnswer}]
+  passingScore    Int      @default(80) // % mínimo para aprobar
+  
+  // Estado
+  isActive        Boolean  @default(true)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([module])
+  @@index([order])
+}
+
+// Progreso del tutorial por paciente
+model GIATTutorialProgress {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id])
+  
+  tutorialCode    String
+  
+  // Progreso
+  started         Boolean  @default(false)
+  startedAt       DateTime?
+  completed       Boolean  @default(false)
+  completedAt     DateTime?
+  
+  // Video
+  videoWatched    Boolean  @default(false)
+  videoProgress   Float    @default(0) // 0-100%
+  
+  // Quiz
+  quizAttempts    Int      @default(0)
+  quizPassed      Boolean  @default(false)
+  quizScore       Int?
+  quizAnswers     Json?    // Respuestas del usuario
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@unique([patientId, tutorialCode])
+  @@index([patientId])
+  @@index([completed])
 }

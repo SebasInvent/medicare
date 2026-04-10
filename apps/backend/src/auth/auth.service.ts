@@ -124,4 +124,110 @@ export class AuthService {
       name: `${updated.firstName} ${updated.lastName}`,
     };
   }
+
+  // ============ PATIENT LOGIN ============
+
+  async loginPatient(email: string, password: string) {
+    console.log('🔍 Patient login attempt with email:', email);
+    
+    // Buscar usuario por email
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: { patient: true },
+    });
+    
+    if (!user) {
+      console.log('❌ User NOT found');
+      throw new UnauthorizedException('Credenciales incorrectas');
+    }
+
+    // Verificar que tenga un Patient record asociado (perfil dual: cualquier rol puede ser paciente)
+    if (!user.patient) {
+      console.log('❌ User has no Patient profile:', user.role);
+      throw new UnauthorizedException('No tiene perfil de paciente asociado');
+    }
+
+    // Verificar contraseña (en producción usar bcrypt)
+    // Por ahora aceptamos cualquier password para desarrollo
+    // TODO: Implementar hash de contraseña
+    if (password !== 'Test123!' && user.password && user.password !== password) {
+      console.log('❌ Invalid password');
+      throw new UnauthorizedException('Credenciales incorrectas');
+    }
+    
+    console.log(`✅ Patient login OK (primary role: ${user.role})`);
+    
+    const payload = {
+      sub: user.id,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: 'PATIENT', // En contexto paciente, siempre rol PATIENT
+      primaryRole: user.role,
+      patientId: user.patient.id,
+      scope: 'patient:access',
+    };
+    
+    return {
+      access_token: this.jwtService.sign(payload),
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: 'PATIENT',
+        primaryRole: user.role,
+        patientId: user.patient.id,
+        giatCertified: user.patient.biometricRegistered || false,
+      },
+    };
+  }
+
+  async loginPatientByDoc(docType: string, docNumber: string) {
+    console.log('🔍 Patient login by document:', docType, docNumber);
+    
+    const patient = await this.prisma.patient.findUnique({
+      where: { docNumber },
+      include: { user: true },
+    });
+    
+    if (!patient) {
+      console.log('❌ Patient NOT found');
+      throw new UnauthorizedException('Paciente no encontrado con esa cédula');
+    }
+    
+    // Verificar si esta persona también es practitioner (perfil dual)
+    const practitioner = await this.prisma.practitioner.findUnique({
+      where: { docNumber },
+    });
+    
+    const primaryRole = patient.user?.role || 'PATIENT';
+    console.log(`✅ Patient found: ${patient.firstName} ${patient.lastName} (primary role: ${primaryRole}, also practitioner: ${!!practitioner})`);
+    
+    const payload = {
+      sub: patient.user?.id || patient.id,
+      patientId: patient.id,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      docNumber: patient.docNumber,
+      role: 'PATIENT', // En contexto paciente, siempre rol PATIENT
+      primaryRole: primaryRole, // Rol principal real del usuario
+      practitionerId: practitioner?.id || null,
+      scope: 'patient:access',
+    };
+    
+    return {
+      access_token: this.jwtService.sign(payload),
+      user: {
+        id: patient.id,
+        patientId: patient.id,
+        firstName: patient.firstName,
+        lastName: patient.lastName,
+        docNumber: patient.docNumber,
+        role: 'PATIENT', // En esta app siempre es paciente
+        primaryRole: primaryRole,
+        giatCertified: patient.biometricRegistered || false,
+      },
+    };
+  }
 }

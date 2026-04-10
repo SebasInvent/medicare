@@ -195,11 +195,11 @@ export default function LoginV2Page() {
       isProcessingRef.current = true;
       
       try {
-        // Detectar rostro con face-api.js
-        const faceapi = await import('face-api.js');
-        const detection = await faceapi.detectSingleFace(
+        // Detectar rostro con face-api.js (carga dinámica)
+        const faceapiModule = await import('face-api.js');
+        const detection = await faceapiModule.detectSingleFace(
           videoRef.current,
-          new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })
+          new faceapiModule.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })
         ).withFaceLandmarks().withFaceDescriptor();
         
         if (detection) {

@@ -6,19 +6,11 @@
 import * as ort from 'onnxruntime-web';
 
 // Configuración - modelos desde Cloudflare R2 (CORS habilitado)
-const IS_LOCALHOST = typeof window !== 'undefined' && window.location.hostname.includes('localhost');
-
-// Cloudflare R2 Bucket URL
-const R2_BUCKET = 'https://pub-9d169f7a228744c8b2828de2f4645bb5.r2.dev';
-const LOCAL_PATH = '/models/insightface';
+const R2_BUCKET = process.env.NEXT_PUBLIC_MODELS_URL || 'https://pub-9d169f7a228744c8b2828de2f4645bb5.r2.dev';
 
 // URLs de los modelos
-const DETECTION_MODEL = IS_LOCALHOST 
-  ? `${LOCAL_PATH}/det_10g.onnx`
-  : `${R2_BUCKET}/det_10g.onnx`;
-const RECOGNITION_MODEL = IS_LOCALHOST
-  ? `${LOCAL_PATH}/w600k_r50.onnx`
-  : `${R2_BUCKET}/w600k_r50.onnx`;
+const DETECTION_MODEL = `${R2_BUCKET}/det_10g.onnx`;
+const RECOGNITION_MODEL = `${R2_BUCKET}/w600k_r50.onnx`;
 
 // Usar window para persistir entre HMR (Hot Module Reload)
 declare global {
@@ -101,14 +93,13 @@ export async function loadInsightFaceModels(): Promise<void> {
     console.log('📍 URL Detección:', DETECTION_MODEL);
     console.log('📍 URL Reconocimiento:', RECOGNITION_MODEL);
     
-    // PLAN LOCAL vs PLAN RAILWAY
-    if (IS_LOCALHOST) {
+    // Configurar WASM paths al CDN
+    const IS_LOCAL = typeof window !== 'undefined' && window.location.hostname.includes('localhost');
+    if (IS_LOCAL) {
       console.log('🏠 MODO LOCAL: Usando archivos del sistema de archivos');
-      // En local, los archivos están en la raíz de public/
       ort.env.wasm.wasmPaths = '/';
     } else {
       console.log('☁️ MODO PRODUCCIÓN: Usando CDN');
-      // Configurar WASM paths al CDN con la versión EXACTA instalada (1.23.2)
       const WASM_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/';
       ort.env.wasm.wasmPaths = WASM_CDN;
     }

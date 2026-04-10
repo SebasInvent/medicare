@@ -3,6 +3,7 @@ import { AppModule } from './app.module';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
 import { PrismaService } from './prisma/prisma.service';
 import { ValidationPipe } from '@nestjs/common';
+import { json, urlencoded } from 'express';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -12,14 +13,21 @@ async function bootstrap() {
   // CORS configuración para producción
   const corsOrigins = process.env.CORS_ORIGINS || 'http://localhost:3000';
   
+  // Aumentar límite de body para imágenes base64 de biometría
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ extended: true, limit: '50mb' }));
+
+  const isProduction = process.env.NODE_ENV === 'production';
   app.enableCors({
-    origin: true, // Permitir todos los orígenes en desarrollo
+    origin: isProduction 
+      ? corsOrigins.split(',').map(o => o.trim())
+      : true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     allowedHeaders: 'Content-Type, Accept, Authorization',
     credentials: true,
   });
   
-  console.log('🔒 CORS enabled');
+  console.log(`🔒 CORS enabled (${isProduction ? 'production' : 'development'})`);
 
   app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
 

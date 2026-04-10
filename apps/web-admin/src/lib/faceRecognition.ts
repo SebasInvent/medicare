@@ -1,13 +1,24 @@
-import * as faceapi from 'face-api.js';
-
+// face-api.js se carga dinámicamente para evitar errores de 'fs' en el browser
+let faceapi: any = null;
 let modelsLoaded = false;
 let loadingPromise: Promise<void> | null = null;
 
-// Opciones optimizadas para detección - umbral muy bajo para mejor detección
-const DETECTION_OPTIONS = new faceapi.TinyFaceDetectorOptions({
-  inputSize: 320,      // Tamaño más pequeño = más rápido
-  scoreThreshold: 0.1  // Umbral muy bajo = detecta más fácilmente
-});
+// Obtener faceapi dinámicamente
+async function getFaceApi(): Promise<any> {
+  if (!faceapi) {
+    faceapi = await import('face-api.js');
+  }
+  return faceapi;
+}
+
+// Opciones de detección - se crean dinámicamente
+async function getDetectionOptions() {
+  const api = await getFaceApi();
+  return new api.TinyFaceDetectorOptions({
+    inputSize: 320,
+    scoreThreshold: 0.1
+  });
+}
 
 /**
  * Carga los modelos de face-api.js
@@ -23,23 +34,24 @@ export async function loadModels(): Promise<void> {
     return loadingPromise;
   }
   
-  const MODEL_URL = '/models';
+  const MODEL_URL = process.env.NEXT_PUBLIC_MODELS_URL || '/models';
   
   loadingPromise = (async () => {
     try {
       console.log('🔄 Cargando modelos de reconocimiento facial desde:', MODEL_URL);
+      const api = await getFaceApi();
       
       // Cargar modelos secuencialmente para mejor debugging
       console.log('  - Cargando TinyFaceDetector...');
-      await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+      await api.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
       console.log('  ✓ TinyFaceDetector cargado');
       
       console.log('  - Cargando FaceLandmark68Net...');
-      await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+      await api.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
       console.log('  ✓ FaceLandmark68Net cargado');
       
       console.log('  - Cargando FaceRecognitionNet...');
-      await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+      await api.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
       console.log('  ✓ FaceRecognitionNet cargado');
       
       modelsLoaded = true;
@@ -78,8 +90,10 @@ export async function detectFace(
   }
 
   try {
-    const detection = await faceapi
-      .detectSingleFace(videoElement, DETECTION_OPTIONS)
+    const api = await getFaceApi();
+    const detectionOptions = await getDetectionOptions();
+    const detection = await api
+      .detectSingleFace(videoElement, detectionOptions)
       .withFaceLandmarks()
       .withFaceDescriptor();
 
@@ -109,7 +123,9 @@ export async function detectFaceOnly(
   }
 
   try {
-    const detection = await faceapi.detectSingleFace(videoElement, DETECTION_OPTIONS);
+    const api = await getFaceApi();
+    const detectionOptions = await getDetectionOptions();
+    const detection = await api.detectSingleFace(videoElement, detectionOptions);
     return !!detection;
   } catch (error) {
     return false;
@@ -271,9 +287,10 @@ export async function isFaceVisible(
     await loadModels();
   }
 
-  const detection = await faceapi.detectSingleFace(
+  const api = await getFaceApi();
+  const detection = await api.detectSingleFace(
     videoElement,
-    new faceapi.TinyFaceDetectorOptions()
+    new api.TinyFaceDetectorOptions()
   );
 
   return !!detection;

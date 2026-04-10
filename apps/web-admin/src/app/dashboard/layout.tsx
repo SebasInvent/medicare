@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { UserMenu } from '@/components/UserMenu';
 import { NotificationsBell } from '@/components/dashboard/notifications-bell';
 import { 
@@ -31,12 +32,16 @@ import {
   Scan,
   Menu,
   X,
+  Brain,
+  Video,
+  BadgeCheck,
+  Search,
+  Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 
-// Menú organizado por secciones
 const menuSections = [
   {
     title: 'Principal',
@@ -48,6 +53,7 @@ const menuSections = [
         description: 'Vista general del sistema',
         color: 'text-blue-600',
         bgColor: 'bg-blue-50',
+        glowColor: 'shadow-blue-500/20',
       },
     ]
   },
@@ -59,33 +65,37 @@ const menuSections = [
         title: 'CAPs', 
         href: '/dashboard/caps', 
         icon: Building2,
-        description: 'Centros de Atención Primaria',
+        description: 'Centros de Atencion Primaria',
         color: 'text-cyan-600',
         bgColor: 'bg-cyan-50',
+        glowColor: 'shadow-cyan-500/20',
       },
       { 
         title: 'IPS', 
         href: '/dashboard/ips', 
         icon: Hospital,
-        description: 'Hospitales y Clínicas',
+        description: 'Hospitales y Clinicas',
         color: 'text-purple-600',
         bgColor: 'bg-purple-50',
+        glowColor: 'shadow-purple-500/20',
       },
       { 
         title: 'Remisiones', 
         href: '/dashboard/remisiones', 
         icon: ArrowRightLeft,
-        description: 'Sistema CAP → IPS',
+        description: 'Sistema CAP a IPS',
         color: 'text-indigo-600',
         bgColor: 'bg-indigo-50',
+        glowColor: 'shadow-indigo-500/20',
       },
       { 
         title: 'Modelo Preventivo', 
         href: '/dashboard/preventivo', 
         icon: Heart,
-        description: 'Programas de prevención',
+        description: 'Programas de prevencion',
         color: 'text-rose-600',
         bgColor: 'bg-rose-50',
+        glowColor: 'shadow-rose-500/20',
       },
       { 
         title: 'Financiero (ADRES)', 
@@ -94,56 +104,95 @@ const menuSections = [
         description: 'Pagos directos a IPS',
         color: 'text-emerald-600',
         bgColor: 'bg-emerald-50',
+        glowColor: 'shadow-emerald-500/20',
       },
     ]
   },
   {
-    title: 'Gestión Clínica',
+    title: 'Medicare IA',
+    badge: 'IA',
+    items: [
+      { 
+        title: 'Triage IA', 
+        href: '/dashboard/triage', 
+        icon: Brain,
+        description: 'Evaluacion inteligente',
+        color: 'text-purple-600',
+        bgColor: 'bg-purple-50',
+        glowColor: 'shadow-purple-500/20',
+      },
+      { 
+        title: 'Telemedicina', 
+        href: '/dashboard/telehealth', 
+        icon: Video,
+        description: 'Videoconsultas',
+        color: 'text-blue-600',
+        bgColor: 'bg-blue-50',
+        glowColor: 'shadow-blue-500/20',
+      },
+      { 
+        title: 'Certificacion GIAT', 
+        href: '/dashboard/giat', 
+        icon: BadgeCheck,
+        description: 'Acceso a tecnologia',
+        color: 'text-green-600',
+        bgColor: 'bg-green-50',
+        glowColor: 'shadow-green-500/20',
+      },
+    ]
+  },
+  {
+    title: 'Gestion Clinica',
     items: [
       { 
         title: 'Pacientes', 
         href: '/dashboard/patients', 
         icon: Users,
-        description: 'Gestión territorializada',
+        description: 'Gestion territorializada',
         color: 'text-blue-600',
         bgColor: 'bg-blue-50',
+        glowColor: 'shadow-blue-500/20',
       },
       { 
         title: 'Citas', 
         href: '/dashboard/appointments', 
         icon: Calendar,
-        description: 'Agenda médica',
+        description: 'Agenda medica',
         color: 'text-green-600',
         bgColor: 'bg-green-50',
+        glowColor: 'shadow-green-500/20',
       },
       { 
         title: 'Autorizaciones', 
         href: '/dashboard/authorizations', 
         icon: FileCheck,
-        description: 'Gestión de autorizaciones',
+        description: 'Gestion de autorizaciones',
         color: 'text-red-600',
         bgColor: 'bg-red-50',
+        glowColor: 'shadow-red-500/20',
       },
     ]
   },
   {
-    title: 'Servicios Diagnósticos',
+    title: 'Servicios Diagnosticos',
     items: [
       { 
         title: 'Laboratorio', 
         href: '/dashboard/laboratory', 
         icon: FlaskConical,
-        description: 'Órdenes y resultados',
+        description: 'Ordenes y resultados',
         color: 'text-cyan-600',
         bgColor: 'bg-cyan-50',
+        glowColor: 'shadow-cyan-500/20',
       },
       { 
-        title: 'Imágenes Diagnósticas', 
+        title: 'Imagenes Diagnosticas', 
         href: '/dashboard/imaging', 
         icon: Scan,
-        description: 'Radiología y estudios',
+        description: 'Radiologia y estudios',
         color: 'text-indigo-600',
         bgColor: 'bg-indigo-50',
+        glowColor: 'shadow-indigo-500/20',
       },
     ]
   },
@@ -154,9 +203,10 @@ const menuSections = [
         title: 'Farmacia', 
         href: '/dashboard/pharmacy', 
         icon: Pill,
-        description: 'Dispensación de medicamentos',
+        description: 'Dispensacion de medicamentos',
         color: 'text-purple-600',
         bgColor: 'bg-purple-50',
+        glowColor: 'shadow-purple-500/20',
       },
       { 
         title: 'Inventario', 
@@ -165,43 +215,48 @@ const menuSections = [
         description: 'Control de stock',
         color: 'text-orange-600',
         bgColor: 'bg-orange-50',
+        glowColor: 'shadow-orange-500/20',
       },
     ]
   },
   {
-    title: 'Administración',
+    title: 'Administracion',
     items: [
       { 
         title: 'Reportes', 
         href: '/dashboard/reportes', 
         icon: BarChart3,
-        description: 'Analytics y métricas',
+        description: 'Analytics y metricas',
         color: 'text-violet-600',
         bgColor: 'bg-violet-50',
+        glowColor: 'shadow-violet-500/20',
       },
       { 
         title: 'Usuarios y Roles', 
         href: '/dashboard/users', 
         icon: Shield,
-        description: 'Gestión de accesos',
+        description: 'Gestion de accesos',
         color: 'text-slate-600',
         bgColor: 'bg-slate-50',
+        glowColor: 'shadow-slate-500/20',
       },
       { 
-        title: 'Auditoría', 
+        title: 'Auditoria', 
         href: '/dashboard/auditoria', 
         icon: Shield,
         description: 'Trazabilidad y firmas',
         color: 'text-gray-600',
         bgColor: 'bg-gray-50',
+        glowColor: 'shadow-gray-500/20',
       },
       { 
         title: 'Normativo', 
         href: '/dashboard/normativo', 
         icon: FileCheck,
-        description: 'RIPS, MIPRES, Facturación',
+        description: 'RIPS, MIPRES, Facturacion',
         color: 'text-blue-600',
         bgColor: 'bg-blue-50',
+        glowColor: 'shadow-blue-500/20',
       },
     ]
   },
@@ -209,7 +264,7 @@ const menuSections = [
 
 const bottomMenuItems = [
   { 
-    title: 'Configuración', 
+    title: 'Configuracion', 
     href: '/dashboard/settings', 
     icon: Settings,
     description: 'Ajustes del sistema'
@@ -225,7 +280,6 @@ export default function DashboardLayout({
   const [isMobile, setIsMobile] = useState(false);
   const pathname = usePathname();
 
-  // Detectar si es móvil
   useEffect(() => {
     const checkMobile = () => {
       setIsMobile(window.innerWidth < 1024);
@@ -241,7 +295,6 @@ export default function DashboardLayout({
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Cerrar sidebar al navegar en móvil
   useEffect(() => {
     if (isMobile) {
       setSidebarOpen(false);
@@ -249,62 +302,101 @@ export default function DashboardLayout({
   }, [pathname, isMobile]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/30">
-      {/* Overlay para móvil */}
-      {isMobile && sidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/20 to-indigo-50/20 bg-dot-grid bg-noise">
+      {/* Ambient background blobs */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div className="absolute -top-40 -right-40 w-[600px] h-[600px] bg-gradient-to-br from-blue-400/[0.07] to-cyan-400/[0.07] rounded-full blur-3xl animate-glow-pulse" />
+        <div className="absolute top-1/2 -left-40 w-[500px] h-[500px] bg-gradient-to-br from-purple-400/[0.05] to-pink-400/[0.05] rounded-full blur-3xl animate-glow-pulse animation-delay-2000" />
+        <div className="absolute -bottom-40 right-1/3 w-[450px] h-[450px] bg-gradient-to-br from-indigo-400/[0.06] to-violet-400/[0.06] rounded-full blur-3xl animate-glow-pulse animation-delay-4000" />
+      </div>
 
-      {/* Sidebar - Responsive */}
+      {/* Mobile overlay */}
+      <AnimatePresence>
+        {isMobile && sidebarOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40 lg:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Sidebar - Premium Glass */}
       <aside className={cn(
-        "fixed left-0 top-0 z-50 h-screen bg-white border-r border-gray-100 shadow-xl transition-all duration-300 flex flex-col",
-        // En móvil: oculto por defecto, visible cuando está abierto
-        isMobile ? (sidebarOpen ? "translate-x-0 w-72" : "-translate-x-full w-72") : (sidebarOpen ? "w-72" : "w-20")
+        "fixed left-0 top-0 z-50 h-screen glass-strong border-r border-white/20 shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col",
+        isMobile 
+          ? (sidebarOpen ? "translate-x-0 w-72" : "-translate-x-full w-72") 
+          : (sidebarOpen ? "w-72" : "w-[72px]")
       )}>
-        {/* Logo Header */}
-        <div className="h-20 flex items-center justify-between px-5 border-b border-gray-100 bg-gradient-to-r from-blue-600 to-cyan-600">
+        {/* Logo Header - Premium gradient */}
+        <div className="h-[72px] flex items-center justify-between px-4 border-b border-white/10">
           <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="p-2.5 bg-white/20 backdrop-blur-sm rounded-xl">
-              <Stethoscope className="h-6 w-6 text-white" />
-            </div>
-            {sidebarOpen && (
-              <div>
-                <h1 className="text-xl font-bold text-white">SASSC</h1>
-                <p className="text-[11px] text-blue-100">Software Anticorrupción Sistema Salud</p>
-              </div>
-            )}
+            <motion.div 
+              className="p-2.5 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl shadow-lg shadow-blue-500/25"
+              whileHover={{ scale: 1.05, rotate: 5 }}
+              whileTap={{ scale: 0.95 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 17 }}
+            >
+              <Stethoscope className="h-5 w-5 text-white" />
+            </motion.div>
+            <AnimatePresence mode="wait">
+              {sidebarOpen && (
+                <motion.div
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -10 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <h1 className="text-lg font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">SASSC</h1>
+                  <p className="text-[10px] text-gray-400 font-medium tracking-wide">Medicare Pro</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </Link>
-          <button 
+          <motion.button 
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 rounded-lg hover:bg-white/10 text-white/80 hover:text-white transition-colors"
+            className="p-2 rounded-xl hover:bg-gray-100/80 text-gray-400 hover:text-gray-600 transition-all"
+            whileHover={{ scale: 1.1 }}
+            whileTap={{ scale: 0.9 }}
           >
-            {sidebarOpen ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
-          </button>
+            {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </motion.button>
         </div>
 
-        {/* Menu Sections - Scrollable */}
-        <nav className="flex-1 overflow-y-auto py-4 px-3">
+        {/* Nav Sections - Scrollable */}
+        <nav className="flex-1 overflow-y-auto py-3 px-2.5 scrollbar-premium">
           {menuSections.map((section, sectionIdx) => (
-            <div key={section.title} className={cn(sectionIdx > 0 && "mt-6")}>
+            <div key={section.title} className={cn(sectionIdx > 0 && "mt-5")}>
               {/* Section Header */}
-              {sidebarOpen && (
-                <div className="flex items-center gap-2 px-3 mb-2">
-                  <h3 className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
-                    {section.title}
-                  </h3>
-                  {section.badge && (
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-gradient-to-r from-blue-500 to-cyan-500 text-white rounded-full">
-                      {section.badge}
-                    </span>
-                  )}
-                </div>
-              )}
+              <AnimatePresence mode="wait">
+                {sidebarOpen && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="flex items-center gap-2 px-3 mb-1.5"
+                  >
+                    <h3 className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest">
+                      {section.title}
+                    </h3>
+                    {section.badge && (
+                      <motion.span 
+                        className="px-1.5 py-0.5 text-[8px] font-bold bg-gradient-to-r from-blue-500 to-indigo-500 text-white rounded-full"
+                        animate={{ scale: [1, 1.05, 1] }}
+                        transition={{ duration: 2, repeat: Infinity }}
+                      >
+                        {section.badge}
+                      </motion.span>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
               
               {/* Section Items */}
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {section.items.map((item) => {
                   const isActive = pathname === item.href || 
                     (item.href !== '/dashboard' && pathname.startsWith(item.href + '/'));
@@ -315,48 +407,69 @@ export default function DashboardLayout({
                     <Link
                       key={item.href}
                       href={item.href}
-                      className={cn(
-                        "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group relative",
-                        active 
-                          ? `${item.bgColor} shadow-sm` 
-                          : "hover:bg-gray-50"
-                      )}
+                      className="block"
                     >
-                      {/* Active Indicator */}
-                      {active && (
-                        <div className={cn(
-                          "absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 rounded-r-full",
-                          item.color.replace('text-', 'bg-')
-                        )} />
-                      )}
-                      
-                      {/* Icon */}
-                      <div className={cn(
-                        "p-2 rounded-lg transition-colors",
-                        active 
-                          ? `${item.bgColor} ${item.color}` 
-                          : "bg-gray-100 text-gray-500 group-hover:bg-gray-200 group-hover:text-gray-700"
-                      )}>
-                        <item.icon className="w-4 h-4" />
-                      </div>
-                      
-                      {/* Text */}
-                      {sidebarOpen && (
-                        <div className="flex-1 min-w-0">
-                          <p className={cn(
-                            "text-sm font-medium truncate",
-                            active ? item.color : "text-gray-700 group-hover:text-gray-900"
-                          )}>
-                            {item.title}
-                          </p>
-                          <p className={cn(
-                            "text-[10px] truncate",
-                            active ? item.color.replace('600', '500') : "text-gray-400"
-                          )}>
-                            {item.description}
-                          </p>
-                        </div>
-                      )}
+                      <motion.div
+                        className={cn(
+                          "flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-300 group relative",
+                          active 
+                            ? `${item.bgColor} shadow-sm ${item.glowColor} shadow-lg` 
+                            : "hover:bg-gray-50/80"
+                        )}
+                        whileHover={!active ? { x: 4, backgroundColor: 'rgba(0,0,0,0.02)' } : undefined}
+                        whileTap={{ scale: 0.98 }}
+                      >
+                        {/* Active Indicator - Animated */}
+                        {active && (
+                          <motion.div
+                            layoutId="sidebar-active-indicator"
+                            className={cn(
+                              "absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-7 rounded-r-full",
+                              item.color.replace('text-', 'bg-')
+                            )}
+                            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                          />
+                        )}
+                        
+                        {/* Icon with glow */}
+                        <motion.div 
+                          className={cn(
+                            "p-1.5 rounded-lg transition-all duration-300",
+                            active 
+                              ? `${item.bgColor} ${item.color}` 
+                              : "text-gray-400 group-hover:text-gray-600"
+                          )}
+                          whileHover={{ scale: 1.1 }}
+                        >
+                          <item.icon className="w-4 h-4" />
+                        </motion.div>
+                        
+                        {/* Text */}
+                        <AnimatePresence mode="wait">
+                          {sidebarOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, x: -5 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              exit={{ opacity: 0, x: -5 }}
+                              transition={{ duration: 0.15 }}
+                              className="flex-1 min-w-0"
+                            >
+                              <p className={cn(
+                                "text-[13px] font-medium truncate",
+                                active ? item.color : "text-gray-600 group-hover:text-gray-900"
+                              )}>
+                                {item.title}
+                              </p>
+                              <p className={cn(
+                                "text-[10px] truncate leading-tight",
+                                active ? "text-gray-500" : "text-gray-400"
+                              )}>
+                                {item.description}
+                              </p>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </motion.div>
                     </Link>
                   );
                 })}
@@ -366,29 +479,40 @@ export default function DashboardLayout({
         </nav>
 
         {/* Bottom Menu */}
-        <div className="p-3 border-t border-gray-100 bg-gray-50/50">
+        <div className="p-2.5 border-t border-white/10">
           {bottomMenuItems.map((item) => {
             const isActive = pathname === item.href;
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all",
-                  isActive 
-                    ? "bg-gray-200 text-gray-900" 
-                    : "text-gray-500 hover:bg-gray-100 hover:text-gray-700"
-                )}
-              >
-                <div className={cn(
-                  "p-2 rounded-lg",
-                  isActive ? "bg-gray-300" : "bg-gray-200"
-                )}>
-                  <item.icon className="w-4 h-4" />
-                </div>
-                {sidebarOpen && (
-                  <span className="text-sm font-medium">{item.title}</span>
-                )}
+              <Link key={item.href} href={item.href}>
+                <motion.div
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2 rounded-xl transition-all",
+                    isActive 
+                      ? "bg-gray-100 text-gray-900" 
+                      : "text-gray-400 hover:bg-gray-50/80 hover:text-gray-600"
+                  )}
+                  whileHover={{ x: 4 }}
+                  whileTap={{ scale: 0.98 }}
+                >
+                  <div className={cn(
+                    "p-1.5 rounded-lg",
+                    isActive ? "bg-gray-200" : ""
+                  )}>
+                    <item.icon className="w-4 h-4" />
+                  </div>
+                  <AnimatePresence mode="wait">
+                    {sidebarOpen && (
+                      <motion.span
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="text-[13px] font-medium"
+                      >
+                        {item.title}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               </Link>
             );
           })}
@@ -397,42 +521,49 @@ export default function DashboardLayout({
 
       {/* Main Content */}
       <div className={cn(
-        "transition-all duration-300",
-        // En móvil no hay margen, en desktop depende del sidebar
-        isMobile ? "ml-0" : (sidebarOpen ? "lg:ml-72" : "lg:ml-20")
+        "transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] relative z-10",
+        isMobile ? "ml-0" : (sidebarOpen ? "lg:ml-72" : "lg:ml-[72px]")
       )}>
-        {/* Top Header - Responsive */}
-        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-xl border-b border-gray-100 shadow-sm">
-          <div className="px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
+        {/* Top Header - Glass Premium */}
+        <header className="sticky top-0 z-30 glass-strong border-b border-white/10 shadow-sm">
+          <div className="px-4 sm:px-6 lg:px-8 py-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                {/* Hamburger Menu - Solo móvil */}
-                <button
+                {/* Hamburger - Mobile */}
+                <motion.button
                   onClick={() => setSidebarOpen(!sidebarOpen)}
-                  className="lg:hidden p-2 rounded-lg hover:bg-gray-100 text-gray-600"
+                  className="lg:hidden p-2 rounded-xl hover:bg-gray-100/80 text-gray-500"
+                  whileTap={{ scale: 0.9 }}
                 >
-                  {sidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-                </button>
-                {/* Logo en móvil */}
+                  {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+                </motion.button>
+                {/* Mobile Logo */}
                 <div className="lg:hidden flex items-center gap-2">
-                  <div className="p-1.5 bg-gradient-to-r from-blue-600 to-cyan-600 rounded-lg">
-                    <Stethoscope className="h-5 w-5 text-white" />
+                  <div className="p-1.5 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-lg shadow-md shadow-blue-500/20">
+                    <Stethoscope className="h-4 w-4 text-white" />
                   </div>
-                  <span className="font-bold text-gray-900">SASSC</span>
+                  <span className="font-bold text-sm bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">SASSC</span>
                 </div>
               </div>
-              <div className="flex items-center gap-2 sm:gap-4">
+              <div className="flex items-center gap-2 sm:gap-3">
                 <NotificationsBell />
-                <div className="hidden sm:block h-8 w-px bg-gray-200" />
+                <div className="hidden sm:block h-6 w-px bg-gray-200/50" />
                 <UserMenu />
               </div>
             </div>
           </div>
         </header>
 
-        {/* Page Content - Responsive padding */}
-        <main className="p-4 sm:p-6 lg:p-8 min-h-[calc(100vh-73px)]">
-          {children}
+        {/* Page Content */}
+        <main className="p-4 sm:p-6 lg:p-8 min-h-[calc(100vh-61px)]">
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {children}
+          </motion.div>
         </main>
       </div>
     </div>

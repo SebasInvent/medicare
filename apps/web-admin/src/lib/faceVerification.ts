@@ -12,8 +12,12 @@
  * 5. Puntuación de confianza compuesta
  */
 
-import * as faceapi from 'face-api.js';
 import { euclideanDistance, stringToDescriptor } from './faceRecognition';
+
+// face-api.js se carga dinámicamente para evitar errores de 'fs' en el browser
+async function getFaceApi(): Promise<any> {
+  return await import('face-api.js');
+}
 
 // Configuración de seguridad - MUY TOLERANTE PARA PRUEBAS
 export const SECURITY_CONFIG = {
@@ -251,6 +255,7 @@ async function detectFaceDescriptor(videoElement: HTMLVideoElement): Promise<Flo
   }
   
   try {
+    const faceapi = await getFaceApi();
     const detection = await faceapi
       .detectSingleFace(videoElement, new faceapi.TinyFaceDetectorOptions({
         inputSize: 416,      // Mayor resolución para mejor precisión

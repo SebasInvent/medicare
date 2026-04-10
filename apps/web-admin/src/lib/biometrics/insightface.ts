@@ -31,7 +31,7 @@ let isInitializing = false;
 const MODEL_CONFIG = {
   inputSize: 112,  // ArcFace expects 112x112 input
   outputSize: 512, // 512-dimensional embedding
-  modelPath: '/models/arcface_mobilefacenet.onnx',
+  modelPath: `${process.env.NEXT_PUBLIC_MODELS_URL || '/models'}/arcface_mobilefacenet.onnx`,
 };
 
 // Thresholds

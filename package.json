@@ -4,13 +4,27 @@
   "scripts": {
     "backend": "pnpm --filter backend",
     "web": "pnpm --filter web-admin",
-    "mobile": "pnpm --filter mobile-patient",
-    "kiosk": "pnpm --filter kiosk",
+    "patient": "pnpm --filter app-paciente",
+    "doctor": "pnpm --filter app-doctor",
     "build": "pnpm -r build",
-    "dev": "pnpm --parallel --stream dev"
+    "dev": "pnpm --parallel --stream dev",
+    "start": "powershell -ExecutionPolicy Bypass -File .\\start-local.ps1",
+    "start:win": "start-all.bat",
+    "start:3": "start-three.bat",
+    "start:web": "pnpm web dev",
+    "start:patient": "pnpm patient dev",
+    "start:doctor": "pnpm doctor dev",
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:headed": "playwright test --headed",
+    "test:api": "playwright test e2e/api.spec.ts",
+    "test:web-admin": "playwright test --project=web-admin",
+    "test:app-paciente": "playwright test --project=app-paciente",
+    "test:app-doctor": "playwright test --project=app-doctor"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "@types/node": "^20.0.0"
+    "@playwright/test": "^1.59.1",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
   }
 }

@@ -1,4 +1,4 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, Get, Param, NotFoundException } from '@nestjs/common';
+import { Controller, Post, Body, HttpCode, HttpStatus, Get, Param, NotFoundException, HttpException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,12 +11,111 @@ export class AuthController {
     private prisma: PrismaService,
   ) {}
 
+  // Login para profesionales de salud (con licencia)
   @HttpCode(HttpStatus.OK)
   @Post('login')
   login(@Body() loginDto: LoginDto) {
     return this.authService.login(loginDto.license);
   }
 
+  // Login para pacientes (con email y password)
+  @HttpCode(HttpStatus.OK)
+  @Post('login-patient')
+  loginPatient(@Body() body: { email: string; password: string }) {
+    return this.authService.loginPatient(body.email, body.password);
+  }
+
+  // Login para pacientes (con documento de identidad)
+  @HttpCode(HttpStatus.OK)
+  @Post('login-patient-doc')
+  loginPatientByDoc(@Body() body: { docType: string; docNumber: string }) {
+    return this.authService.loginPatientByDoc(body.docType, body.docNumber);
+  }
+
+  /**
+   * Registro de nuevo paciente (desde app-paciente)
+   */
+  @Post('register')
+  async registerNewPatient(
+    @Body() body: {
+      email: string;
+      password: string;
+      firstName: string;
+      lastName: string;
+      documentType: string;
+      documentNumber: string;
+      birthDate: string;
+      gender: string;
+      phone: string;
+      address?: string;
+      city: string;
+    }
+  ) {
+    const {
+      email,
+      password,
+      firstName,
+      lastName,
+      documentType,
+      documentNumber,
+      birthDate,
+      gender,
+      phone,
+      address,
+      city,
+    } = body;
+
+    // Verificar si ya existe por documento
+    const existingByDoc = await this.prisma.patient.findUnique({
+      where: { docNumber: documentNumber },
+    });
+
+    if (existingByDoc) {
+      return {
+        success: false,
+        message: 'Ya existe un paciente con este número de documento',
+      };
+    }
+
+    // Verificar si ya existe por email
+    const existingByEmail = await this.prisma.patient.findFirst({
+      where: { email },
+    });
+
+    if (existingByEmail) {
+      return {
+        success: false,
+        message: 'Ya existe un paciente con este correo electrónico',
+      };
+    }
+
+    // Crear nuevo paciente
+    const patient = await this.prisma.patient.create({
+      data: {
+        docType: documentType as any,
+        docNumber: documentNumber,
+        firstName,
+        lastName,
+        birthDate: new Date(birthDate),
+        gender: gender as any,
+        phone,
+        email,
+        address,
+        city,
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Paciente registrado exitosamente',
+      patient: {
+        id: patient.id,
+        firstName: patient.firstName,
+        lastName: patient.lastName,
+        email: patient.email,
+      },
+    };
+  }
 
   @Get('test-licenses')
   async getTestLicenses() {
@@ -38,7 +137,7 @@ export class AuthController {
   // ============ FACIAL RECOGNITION ENDPOINTS ============
 
   /**
-   * Obtener todos los usuarios con rostro registrado (para comparación en frontend)
+   * Obtener todos los profesionales con rostro registrado (para app-doctor)
    */
   @Get('registered-faces')
   async getRegisteredFaces() {
@@ -52,6 +151,7 @@ export class AuthController {
         firstName: true,
         lastName: true,
         specialty: true,
+        docNumber: true,
         faceDescriptor: true,
         faceImage: true,
       },
@@ -64,8 +164,47 @@ export class AuthController {
         name: `${p.firstName} ${p.lastName}`,
         license: p.license,
         specialty: p.specialty,
+        docNumber: p.docNumber,
         descriptor: p.faceDescriptor,
         faceImage: p.faceImage,
+      })),
+    };
+  }
+
+  /**
+   * Obtener todos los pacientes con rostro registrado (para app-paciente)
+   */
+  @Get('registered-patients-faces')
+  async getRegisteredPatientsFaces() {
+    // Buscar pacientes que tienen biometría registrada
+    const patientsWithBiometrics = await this.prisma.patientBiometric.findMany({
+      where: {
+        OR: [
+          { faceDescriptor512: { not: null } },
+          { faceDescriptor128: { not: null } },
+        ]
+      },
+      include: {
+        patient: {
+          select: {
+            id: true,
+            docNumber: true,
+            firstName: true,
+            lastName: true,
+          }
+        }
+      }
+    });
+
+    return {
+      count: patientsWithBiometrics.length,
+      users: patientsWithBiometrics.map(pb => ({
+        id: pb.patient.id,
+        name: `${pb.patient.firstName} ${pb.patient.lastName}`,
+        docNumber: pb.patient.docNumber,
+        // Usar descriptor 128D (face-api.js) o 512D (InsightFace)
+        descriptor: pb.faceDescriptor128 || pb.faceDescriptor512,
+        faceImage: pb.faceImage1,
       })),
     };
   }
@@ -111,6 +250,7 @@ export class AuthController {
 
   /**
    * Crear nuevo usuario con registro facial (licencia auto-generada)
+   * También crea un Patient record automáticamente (perfil dual)
    */
   @Post('register-new-user')
   async registerNewUser(
@@ -120,11 +260,13 @@ export class AuthController {
       email?: string;
       specialty?: string;
       role?: string;
+      docType?: string;
+      docNumber?: string;
       faceDescriptor: string; 
       faceImage?: string 
     }
   ) {
-    const { firstName, lastName, email, specialty, role, faceDescriptor, faceImage } = body;
+    const { firstName, lastName, email, specialty, role, docType, docNumber, faceDescriptor, faceImage } = body;
 
     // Generar licencia única según el rol
     const timestamp = Date.now().toString().slice(-6);
@@ -139,18 +281,39 @@ export class AuthController {
     
     const license = `${prefix}-${timestamp}${random}`;
 
-    // Crear nuevo practitioner
+    // Crear nuevo practitioner (con cédula si se provee)
     const practitioner = await this.prisma.practitioner.create({
       data: {
         license,
         firstName,
         lastName,
         specialty: specialty || role || 'General',
+        docType: (docType as any) || null,
+        docNumber: docNumber || null,
         faceDescriptor,
         faceImage: faceImage || null,
         faceRegisteredAt: new Date(),
       },
     });
+
+    // Auto-crear Patient record (perfil dual: todo profesional es potencial paciente)
+    let patientRecord = null;
+    if (docNumber) {
+      const existingPatient = await this.prisma.patient.findUnique({ where: { docNumber } });
+      if (!existingPatient) {
+        patientRecord = await this.prisma.patient.create({
+          data: {
+            docType: (docType as any) || 'CC',
+            docNumber,
+            firstName,
+            lastName,
+            birthDate: new Date('1990-01-01'), // Placeholder, se actualiza después
+            email: email || null,
+          },
+        });
+        console.log(`✅ Auto-created Patient record for ${firstName} ${lastName} (CC: ${docNumber})`);
+      }
+    }
 
     return {
       success: true,
@@ -161,6 +324,8 @@ export class AuthController {
         license: practitioner.license,
         specialty: practitioner.specialty,
         role: role || 'DOCTOR',
+        docNumber: docNumber || null,
+        patientId: patientRecord?.id || null,
       },
     };
   }
@@ -525,5 +690,150 @@ export class AuthController {
         docNumber: patient.docNumber,
       },
     };
+  }
+
+  // GET /auth/biometrics-registered - Obtener usuarios con biometría registrada
+  @Get('biometrics-registered')
+  async getBiometricsRegistered() {
+    // Obtener profesionales con biometría
+    const practitioners = await this.prisma.practitioner.findMany({
+      where: {
+        faceDescriptor: { not: null },
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        license: true,
+        specialty: true,
+        faceDescriptor: true,
+        faceImage: true,
+      },
+    });
+
+    // Obtener pacientes con biometría
+    const patients = await this.prisma.patient.findMany({
+      where: {
+        biometricRegistered: true,
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        docNumber: true,
+      },
+    });
+
+    return {
+      count: practitioners.length + patients.length,
+      practitioners: practitioners.map(p => ({
+        id: p.id,
+        name: `${p.firstName} ${p.lastName}`,
+        license: p.license,
+        specialty: p.specialty,
+        embedding512: p.faceDescriptor,
+        faceImage: p.faceImage,
+      })),
+      patients: patients.map(p => ({
+        id: p.id,
+        name: `${p.firstName} ${p.lastName}`,
+        docNumber: p.docNumber,
+      })),
+    };
+  }
+
+  /**
+   * GIAT - Registrar biometría facial de un paciente ya existente
+   * Se usa desde la app-paciente en el flujo de certificación GIAT
+   */
+  @Post('giat-register-biometric')
+  async giatRegisterBiometric(
+    @Body() body: {
+      patientId: string;
+      faceDescriptor: string;   // 128D face-api.js descriptor (JSON string)
+      faceImages: string[];     // Base64 images (up to 5)
+    }
+  ) {
+    const { patientId, faceDescriptor, faceImages } = body;
+
+    // Verificar que el paciente existe
+    const patient = await this.prisma.patient.findUnique({ where: { id: patientId } });
+    if (!patient) {
+      throw new HttpException('Paciente no encontrado', HttpStatus.NOT_FOUND);
+    }
+
+    // Upsert PatientBiometric
+    const biometric = await this.prisma.patientBiometric.upsert({
+      where: { patientId },
+      create: {
+        patientId,
+        faceDescriptor128: faceDescriptor,
+        faceImage1: faceImages[0] || null,
+        faceImage2: faceImages[1] || null,
+        faceImage3: faceImages[2] || null,
+        faceImage4: faceImages[3] || null,
+        faceImage5: faceImages[4] || null,
+        faceQuality: 'HIGH',
+        registrationMethod: 'MANUAL',
+      },
+      update: {
+        faceDescriptor128: faceDescriptor,
+        faceImage1: faceImages[0] || null,
+        faceImage2: faceImages[1] || null,
+        faceImage3: faceImages[2] || null,
+        faceImage4: faceImages[3] || null,
+        faceImage5: faceImages[4] || null,
+        faceQuality: 'HIGH',
+      },
+    });
+
+    // Marcar al paciente como biometricRegistered
+    await this.prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        biometricRegistered: true,
+        faceRegisteredAt: new Date(),
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Biometría facial registrada exitosamente',
+      biometricId: biometric.id,
+    };
+  }
+
+  // Endpoint para crear pacientes de prueba (solo desarrollo)
+  @Post('seed-test-patients')
+  async seedTestPatients() {
+    const testPatients = [
+      { docType: 'CC', docNumber: '1234567890', firstName: 'Juan', lastName: 'Pérez', birthDate: new Date('1985-03-15') },
+      { docType: 'CC', docNumber: '0987654321', firstName: 'María', lastName: 'González', birthDate: new Date('1990-07-22') },
+      { docType: 'CC', docNumber: '1122334455', firstName: 'Carlos', lastName: 'Rodríguez', birthDate: new Date('1978-11-30') },
+      { docType: 'CC', docNumber: '5566778899', firstName: 'Ana', lastName: 'Martínez', birthDate: new Date('1995-05-18') },
+      { docType: 'CC', docNumber: '9988776655', firstName: 'Luis', lastName: 'López', birthDate: new Date('1982-09-25') },
+    ];
+
+    const created = [];
+    for (const p of testPatients) {
+      try {
+        const patient = await this.prisma.patient.upsert({
+          where: { docNumber: p.docNumber },
+          update: {},
+          create: {
+            docType: p.docType as any,
+            docNumber: p.docNumber,
+            firstName: p.firstName,
+            lastName: p.lastName,
+            birthDate: p.birthDate,
+          },
+        });
+        created.push({ id: patient.id, name: `${patient.firstName} ${patient.lastName}`, docNumber: patient.docNumber });
+      } catch (e: any) {
+        console.log(`Error creating patient ${p.docNumber}:`, e.message);
+      }
+    }
+
+    return { success: true, created, count: created.length };
   }
 }

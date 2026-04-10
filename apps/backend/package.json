@@ -22,11 +22,13 @@
   "dependencies": {
     "@aws-sdk/client-rekognition": "^3.940.0",
     "@nestjs/common": "^10.0.0",
+    "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^10.0.0",
     "@nestjs/jwt": "^10.2.0",
     "@nestjs/mapped-types": "^2.0.5",
     "@nestjs/passport": "^10.0.3",
     "@nestjs/platform-express": "^10.0.0",
+    "@nestjs/swagger": "^7.4.2",
     "@prisma/client": "^5.5.2",
     "axios": "^1.13.1",
     "bcryptjs": "^2.4.3",
@@ -37,7 +39,8 @@
     "prisma": "^5.5.2",
     "reflect-metadata": "^0.1.13",
     "rxjs": "^7.8.1",
-    "serialport": "^13.0.0"
+    "serialport": "^13.0.0",
+    "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.1.0",
